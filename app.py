@@ -419,20 +419,124 @@ def advance_stage():
     st.rerun()
 
 
+# ============================================================
+# STORAGE — Google Sheets (primary) + local JSON (backup)
+# ============================================================
+try:
+    import gspread
+    from google.oauth2.service_account import Credentials
+    _SHEETS_AVAILABLE = True
+except ImportError:
+    _SHEETS_AVAILABLE = False
+
+_GS_SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
+
+
+@st.cache_resource(show_spinner=False)
+def _get_spreadsheet():
+    """Return the gspread Spreadsheet, or None if unconfigured/unavailable."""
+    if not _SHEETS_AVAILABLE:
+        return None
+    try:
+        creds_dict = dict(st.secrets["gcp_service_account"])
+        sheet_key = st.secrets["gsheets"]["sheet_key"]
+    except Exception:
+        return None
+    try:
+        creds = Credentials.from_service_account_info(creds_dict, scopes=_GS_SCOPES)
+        client = gspread.authorize(creds)
+        return client.open_by_key(sheet_key)
+    except Exception as e:
+        st.warning(f"Cloud storage unavailable ({type(e).__name__}). Data will save locally only.")
+        return None
+
+
+def _worksheet(tab_name: str):
+    ss = _get_spreadsheet()
+    if ss is None:
+        return None
+    try:
+        return ss.worksheet(tab_name)
+    except Exception:
+        return None
+
+
+def _local_backup():
+    """Write full participant snapshot to local JSON. On Streamlit Cloud this
+    is ephemeral but harmless; useful when running locally."""
+    try:
+        filepath = DATA_DIR / f"{st.session_state.participant_id}.json"
+        payload = {
+            "participant_id": st.session_state.participant_id,
+            "language": st.session_state.language,
+            "started_at": st.session_state.started_at,
+            "saved_at": datetime.now().isoformat(),
+            "consent_given": st.session_state.consent_given,
+            "demographics": st.session_state.demographics,
+            "pre_test_responses": st.session_state.pre_test_responses,
+            "post_test_responses": st.session_state.post_test_responses,
+        }
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def save_participant_row():
+    """Append 1 row to 'participants' tab (called once after demographics)."""
+    _local_backup()
+    ws = _worksheet("participants")
+    if ws is None:
+        return
+    demo = st.session_state.demographics or {}
+    try:
+        ws.append_row([
+            st.session_state.participant_id,
+            st.session_state.language,
+            st.session_state.started_at,
+            st.session_state.consent_given,
+            demo.get("age_group"),
+            demo.get("gender"),
+            demo.get("year_of_study"),
+            demo.get("prior_awareness"),
+            demo.get("social_media_hours"),
+            demo.get("encountered_deepfake_before"),
+        ], value_input_option="USER_ENTERED")
+    except Exception as e:
+        st.error(f"Could not save demographics to cloud: {e}")
+
+
+def save_response_row(phase: str, response: dict):
+    """Append 1 row to 'responses' tab (called after each video answered)."""
+    _local_backup()
+    ws = _worksheet("responses")
+    if ws is None:
+        return
+    try:
+        ws.append_row([
+            st.session_state.participant_id,
+            phase,
+            response.get("video_index"),
+            response.get("video_file"),
+            response.get("correct_label"),
+            response.get("answer_real_or_fake"),
+            response.get("answer_manip_type"),
+            response.get("participant_final_answer"),
+            response.get("binary_correct"),
+            response.get("type_correct"),
+            response.get("confidence"),
+            response.get("timestamp"),
+        ], value_input_option="USER_ENTERED")
+    except Exception as e:
+        st.error(f"Could not save response to cloud: {e}")
+
+
+# Backwards-compatible alias — keeps old call sites working
 def save_data():
-    filepath = DATA_DIR / f"{st.session_state.participant_id}.json"
-    payload = {
-        "participant_id": st.session_state.participant_id,
-        "language": st.session_state.language,
-        "started_at": st.session_state.started_at,
-        "saved_at": datetime.now().isoformat(),
-        "consent_given": st.session_state.consent_given,
-        "demographics": st.session_state.demographics,
-        "pre_test_responses": st.session_state.pre_test_responses,
-        "post_test_responses": st.session_state.post_test_responses,
-    }
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
+    _local_backup()
 
 
 # ============================================================
@@ -560,7 +664,7 @@ def render_demographics():
             "social_media_hours": social_media,
             "encountered_deepfake_before": encountered,
         }
-        save_data()
+        save_participant_row()
         advance_stage()
 
 
@@ -655,7 +759,8 @@ def render_video_test(stage_name: str):
             "timestamp": datetime.now().isoformat(),
         }
         st.session_state[responses_key].append(response)
-        save_data()
+        phase = "pre" if is_pre else "post"
+        save_response_row(phase, response)
 
         if idx + 1 < total:
             st.session_state[index_key] = idx + 1
