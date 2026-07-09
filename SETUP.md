@@ -1,219 +1,164 @@
 # Deployment Setup Guide
 
-Follow these steps in order. Total time: **~45 minutes** the first time.
+Follow these steps in order. Total time: **~30 minutes** the first time.
 
-- [Part 1 — Google Cloud project + Service Account](#part-1--google-cloud-project--service-account)
-- [Part 2 — Google Sheet](#part-2--google-sheet)
-- [Part 3 — GitHub repo](#part-3--github-repo)
-- [Part 4 — Streamlit Cloud](#part-4--streamlit-cloud)
-- [Part 5 — Testing + Troubleshooting](#part-5--testing--troubleshooting)
+- [Part 1 — Supabase project + tables](#part-1--supabase-project--tables)
+- [Part 2 — Streamlit Cloud](#part-2--streamlit-cloud)
+- [Part 3 — Testing + Troubleshooting](#part-3--testing--troubleshooting)
 
 ---
 
-## Part 1 — Google Cloud project + Service Account
+## Part 1 — Supabase project + tables
 
-### 1.1 Create a Google Cloud project
-1. Go to https://console.cloud.google.com/
-2. Sign in with the Google account you want to own the research data.
-3. Top-left, click the **project dropdown → NEW PROJECT**.
-4. Name it something like `deepfake-study` and click **CREATE**.
-5. Wait ~30 seconds for the project to be created, then switch to it (top-left dropdown).
+### 1.1 Create a Supabase project
+1. Go to https://supabase.com/ → **Start your project** → sign in with GitHub.
+2. Click **New project**.
+3. Fill in:
+   - **Name:** `deepfake-study`
+   - **Database password:** generate a strong one and save it somewhere (you won't need it often but you can't recover it).
+   - **Region:** pick the one closest to you (Singapore for Myanmar).
+4. Click **Create new project**. Wait ~2 minutes for provisioning.
 
-### 1.2 Enable the required APIs
-1. Left sidebar → **APIs & Services → Library**.
-2. Search **Google Sheets API** → click it → click **ENABLE**.
-3. Go back to Library, search **Google Drive API** → **ENABLE**.
+### 1.2 Create the tables
+1. Left sidebar → **SQL Editor** → click **+ New query**.
+2. Paste this whole SQL block and click **Run**:
 
-### 1.3 Create a Service Account
-A service account is a "robot user" your app logs in as.
+```sql
+create table participants (
+    id bigserial primary key,
+    participant_id text unique not null,
+    language text,
+    started_at timestamptz,
+    consent_given boolean,
+    age_group text,
+    gender text,
+    year_of_study text,
+    prior_awareness text,
+    social_media_hours text,
+    encountered_deepfake_before text,
+    created_at timestamptz default now()
+);
 
-1. Left sidebar → **APIs & Services → Credentials**.
-2. Click **+ CREATE CREDENTIALS → Service account**.
-3. Service account name: `deepfake-study-app`. Click **CREATE AND CONTINUE**.
-4. Grant this service account access to project: **skip** (click **CONTINUE**).
-5. Grant users access: **skip** (click **DONE**).
+create table responses (
+    id bigserial primary key,
+    participant_id text not null,
+    phase text not null,
+    video_index int,
+    video_file text,
+    correct_label text,
+    answer_real_or_fake text,
+    answer_manip_type text,
+    participant_final_answer text,
+    binary_correct boolean,
+    type_correct boolean,
+    confidence int,
+    timestamp timestamptz,
+    created_at timestamptz default now()
+);
 
-### 1.4 Download the key file
-1. On the Credentials page, click on the service account you just made.
-2. Go to the **KEYS** tab.
-3. Click **ADD KEY → Create new key → JSON → CREATE**.
-4. A JSON file downloads. **Guard this file like a password** — it grants
-   full access to any Sheet the service account can read.
-5. Also note the service account's **email** — it looks like
-   `deepfake-study-app@deepfake-study.iam.gserviceaccount.com`. You'll need it next.
+create index on responses (participant_id);
+create index on responses (phase);
+```
+
+3. You should see **Success. No rows returned**. If you refresh and go to **Table Editor** (left sidebar), you'll see the two new tables.
+
+### 1.3 Grab your API credentials
+1. Left sidebar → **Project Settings** (the gear icon at the bottom).
+2. Click **API**.
+3. Copy two things:
+   - **Project URL** — looks like `https://abcdefghijklmnop.supabase.co`
+   - **service_role** key (**not** the anon key) — long string starting with `eyJ...`. Click the eye icon to reveal, then copy.
+
+The service_role key is powerful — it bypasses row-level security. Keep it secret. You'll only paste it into Streamlit Cloud secrets (server-side, never exposed to browsers).
 
 ---
 
-## Part 2 — Google Sheet
+## Part 2 — Streamlit Cloud
 
-### 2.1 Create the sheet
-1. Go to https://sheets.google.com and create a **Blank** spreadsheet.
-2. Name it `deepfake study data`.
-
-### 2.2 Set up tabs
-By default there's one tab called `Sheet1`. You need two tabs:
-
-**Rename `Sheet1` to `participants`**, then add these headers in row 1
-(one per column, exactly as shown):
-
-```
-participant_id | language | started_at | consent_given | age_group | gender | year_of_study | prior_awareness | social_media_hours | encountered_deepfake_before
-```
-
-**Add a second tab called `responses`** (click the `+` bottom-left) with these headers:
-
-```
-participant_id | phase | video_index | video_file | correct_label | answer_real_or_fake | answer_manip_type | participant_final_answer | binary_correct | type_correct | confidence | timestamp
-```
-
-### 2.3 Share the sheet with the service account
-1. Click **Share** (top-right).
-2. Paste the service account email (from step 1.4).
-3. Change permission to **Editor**.
-4. **Uncheck** "Notify people" (service accounts can't read email).
-5. Click **Share**.
-
-### 2.4 Note the Sheet key
-The URL looks like:
-```
-https://docs.google.com/spreadsheets/d/1a2B3c4D5e6F7g8H9i0J.../edit
-```
-The long string between `/d/` and `/edit` is the **sheet key**. Copy it — you'll need it later.
-
----
-
-## Part 3 — GitHub repo
-
-### 3.1 Create the repo
-1. Go to https://github.com/new
-2. Repository name: `deepfake-study` (or whatever you prefer).
-3. **Set to Private** — important, because your video files are covered by the
-   FaceForensics++ Terms of Use which restricts redistribution.
-4. **Do not** initialise with a README, .gitignore, or license (this repo already has them).
-5. Click **Create repository**.
-
-### 3.2 Push the code
-On the next page GitHub shows you commands. From your project folder in PowerShell:
+### 2.1 Push the updated code
+Make sure the latest code is on GitHub:
 
 ```powershell
-git init
+cd deepfake_study
 git add .
-git commit -m "Initial commit"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/deepfake-study.git
-git push -u origin main
+git commit -m "Switch to Supabase backend"
+git push
 ```
 
-If you don't have Git installed:
-- Download it from https://git-scm.com/download/win
-- OR use GitHub Desktop (https://desktop.github.com/) — click "Add existing repository",
-  point it at your folder, click "Publish", make sure "Keep this code private" is checked.
+### 2.2 Deploy (or redeploy)
 
-### 3.3 Verify secrets are NOT in the repo
-Go to your repo on github.com. Confirm that:
-- **`data/`** folder is not there
-- **`ff_data/`** folder is not there
-- **`.streamlit/secrets.toml`** is not there (only `secrets.toml.example` should be)
-- No `.json` file anywhere
-
-If you accidentally committed the service account JSON, **immediately** delete
-that key in Google Cloud Console and generate a new one.
-
----
-
-## Part 4 — Streamlit Cloud
-
-### 4.1 Connect Streamlit Cloud to GitHub
-1. Go to https://share.streamlit.io/
-2. Sign in with GitHub.
-3. Grant access to your repos (private repos too).
-
-### 4.2 Create the app
-1. Click **Create app → Deploy a public app from GitHub**.
-2. Repository: pick `YOUR-USERNAME/deepfake-study`.
+**If you're deploying for the first time:**
+1. Go to https://share.streamlit.io/ → **Create app** → **Deploy a public app from GitHub**.
+2. Repository: `aungminkhant-rain/deepfake-study` (shorthand — not the SSH URL).
 3. Branch: `main`.
 4. Main file path: `app.py`.
-5. App URL: pick something like `gusto-deepfake-study`.
+5. App URL: `gusto-deepfake-study` (or your preferred subdomain).
 6. Click **Advanced settings**.
 
-### 4.3 Add secrets
-In the **Secrets** box, paste this template and fill in the values from your
-downloaded service account JSON:
+**If you already deployed the Google Sheets version:**
+1. Go to your app's Streamlit Cloud dashboard.
+2. Click the ⋮ menu → **Settings** → **Secrets**.
+
+### 2.3 Add secrets
+In the **Secrets** box, paste this and fill in the two values from Part 1.3:
 
 ```toml
-[gcp_service_account]
-type = "service_account"
-project_id = "deepfake-study"
-private_key_id = "PASTE_FROM_JSON"
-private_key = "-----BEGIN PRIVATE KEY-----\nPASTE_FROM_JSON\n-----END PRIVATE KEY-----\n"
-client_email = "deepfake-study-app@deepfake-study.iam.gserviceaccount.com"
-client_id = "PASTE_FROM_JSON"
-auth_uri = "https://accounts.google.com/o/oauth2/auth"
-token_uri = "https://oauth2.googleapis.com/token"
-auth_provider_x509_cert_url = "https://www.googleapis.com/oauth2/v1/certs"
-client_x509_cert_url = "PASTE_FROM_JSON"
-universe_domain = "googleapis.com"
-
-[gsheets]
-sheet_key = "PASTE_YOUR_SHEET_KEY_HERE"
+[supabase]
+url = "https://YOUR-PROJECT-ID.supabase.co"
+key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
-**Important about `private_key`:** in the downloaded JSON, the private key has
-literal `\n` characters as line separators. Keep them as `\n` (backslash + n)
-inside the TOML string — do not replace with real newlines.
+Click **Save**. If deploying, click **Deploy!**.
 
-### 4.4 Deploy
-Click **Deploy!**. Wait ~2 minutes. You'll get a URL like
-`https://gusto-deepfake-study.streamlit.app` that you can share with participants.
+Streamlit Cloud will restart the app with the new secrets in ~30 seconds.
 
 ---
 
-## Part 5 — Testing + Troubleshooting
+## Part 3 — Testing + Troubleshooting
 
-### 5.1 Do a full test run
+### 3.1 Do a full test run
 1. Open the deployed URL.
-2. Click through all 8 stages using dummy answers.
-3. Open your Google Sheet:
-   - `participants` tab: should have 1 new row with your dummy demographics
-   - `responses` tab: should have 10 new rows (5 pre + 5 post)
-4. Delete those test rows before real participants start.
+2. Click through all 8 stages with dummy answers.
+3. Open your Supabase dashboard → **Table Editor** → check:
+   - `participants` table has 1 new row
+   - `responses` table has 10 new rows (5 pre + 5 post)
+4. Delete those test rows before real participants start. (Select rows → trash icon.)
 
-### 5.2 Common errors
+### 3.2 Downloading data for analysis
+When collection is complete:
+1. Supabase dashboard → **Table Editor** → open a table → click **Export** → **CSV**.
+2. Repeat for the other table.
 
-**"Cloud storage unavailable (RefreshError)"**
-- Your service account key is wrong or corrupted. Regenerate a new one and
-  update the Streamlit Cloud secrets.
-
-**"Cloud storage unavailable (SpreadsheetNotFound)"**
-- The `sheet_key` in secrets doesn't match the sheet URL.
-- OR you forgot to share the sheet with the service account email.
-
-**"Could not save demographics to cloud: [worksheet not found]"**
-- Your tab name has a typo. Must be exactly `participants` and `responses`
-  (lowercase, no spaces).
-
-**App runs but data doesn't appear in the sheet**
-- The service account email might not have Editor permission. Re-share the sheet.
-
-**Videos don't play**
-- Confirm `videos/pre/` and `videos/post/` are pushed to GitHub. Check the repo on github.com.
-- If your `.gitignore` blocked them accidentally, remove that rule and re-push.
-
-### 5.3 Downloading data for analysis
-When your data collection is complete:
-1. Open the Google Sheet.
-2. `File → Download → Comma Separated Values (.csv)` for each tab.
-3. Load into pandas / Excel / SPSS for analysis.
-
-Or in Python:
+Or in Python (recommended, uses the same SDK):
 
 ```python
+from supabase import create_client
+sb = create_client("YOUR_URL", "YOUR_SERVICE_ROLE_KEY")
+
+participants = sb.table("participants").select("*").execute().data
+responses    = sb.table("responses").select("*").execute().data
+
 import pandas as pd
-p = pd.read_csv("participants.csv")
-r = pd.read_csv("responses.csv")
+p = pd.DataFrame(participants)
+r = pd.DataFrame(responses)
 
 # Score summary per participant
 scores = r.groupby(["participant_id", "phase"])["binary_correct"].sum().unstack()
 scores["improvement"] = scores["post"] - scores["pre"]
 print(scores.describe())
 ```
+
+### 3.3 Common errors
+
+**"Cloud storage unavailable (APIError)"**
+- Check the `url` and `key` in Streamlit Cloud secrets exactly match Supabase → Settings → API.
+- Make sure you copied the **service_role** key, not the **anon** key.
+
+**"Could not save demographics: relation 'participants' does not exist"**
+- The SQL to create tables didn't run successfully. Re-run Part 1.2.
+
+**"Could not save demographics: duplicate key value violates unique constraint"**
+- A participant with this ID already exists (only happens if they click "Reset session" mid-study and start again). Not a real problem in production.
+
+**App runs but data doesn't appear in tables**
+- Check the Supabase dashboard → **Logs** → **API logs**. You'll see the actual insert request and any error.

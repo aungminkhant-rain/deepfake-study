@@ -420,47 +420,30 @@ def advance_stage():
 
 
 # ============================================================
-# STORAGE — Google Sheets (primary) + local JSON (backup)
+# ============================================================
+# STORAGE — Supabase (primary) + local JSON (backup)
 # ============================================================
 try:
-    import gspread
-    from google.oauth2.service_account import Credentials
-    _SHEETS_AVAILABLE = True
+    from supabase import create_client, Client
+    _SUPABASE_AVAILABLE = True
 except ImportError:
-    _SHEETS_AVAILABLE = False
-
-_GS_SCOPES = [
-    "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive",
-]
+    _SUPABASE_AVAILABLE = False
 
 
 @st.cache_resource(show_spinner=False)
-def _get_spreadsheet():
-    """Return the gspread Spreadsheet, or None if unconfigured/unavailable."""
-    if not _SHEETS_AVAILABLE:
+def _get_supabase():
+    """Return a Supabase client, or None if unconfigured/unavailable."""
+    if not _SUPABASE_AVAILABLE:
         return None
     try:
-        creds_dict = dict(st.secrets["gcp_service_account"])
-        sheet_key = st.secrets["gsheets"]["sheet_key"]
+        url = st.secrets["supabase"]["url"]
+        key = st.secrets["supabase"]["key"]
     except Exception:
         return None
     try:
-        creds = Credentials.from_service_account_info(creds_dict, scopes=_GS_SCOPES)
-        client = gspread.authorize(creds)
-        return client.open_by_key(sheet_key)
+        return create_client(url, key)
     except Exception as e:
         st.warning(f"Cloud storage unavailable ({type(e).__name__}). Data will save locally only.")
-        return None
-
-
-def _worksheet(tab_name: str):
-    ss = _get_spreadsheet()
-    if ss is None:
-        return None
-    try:
-        return ss.worksheet(tab_name)
-    except Exception:
         return None
 
 
@@ -486,50 +469,50 @@ def _local_backup():
 
 
 def save_participant_row():
-    """Append 1 row to 'participants' tab (called once after demographics)."""
+    """Insert 1 row into 'participants' table (called once after demographics)."""
     _local_backup()
-    ws = _worksheet("participants")
-    if ws is None:
+    sb = _get_supabase()
+    if sb is None:
         return
     demo = st.session_state.demographics or {}
     try:
-        ws.append_row([
-            st.session_state.participant_id,
-            st.session_state.language,
-            st.session_state.started_at,
-            st.session_state.consent_given,
-            demo.get("age_group"),
-            demo.get("gender"),
-            demo.get("year_of_study"),
-            demo.get("prior_awareness"),
-            demo.get("social_media_hours"),
-            demo.get("encountered_deepfake_before"),
-        ], value_input_option="USER_ENTERED")
+        sb.table("participants").insert({
+            "participant_id": st.session_state.participant_id,
+            "language": st.session_state.language,
+            "started_at": st.session_state.started_at,
+            "consent_given": st.session_state.consent_given,
+            "age_group": demo.get("age_group"),
+            "gender": demo.get("gender"),
+            "year_of_study": demo.get("year_of_study"),
+            "prior_awareness": demo.get("prior_awareness"),
+            "social_media_hours": demo.get("social_media_hours"),
+            "encountered_deepfake_before": demo.get("encountered_deepfake_before"),
+        }).execute()
     except Exception as e:
         st.error(f"Could not save demographics to cloud: {e}")
 
 
 def save_response_row(phase: str, response: dict):
-    """Append 1 row to 'responses' tab (called after each video answered)."""
+    """Insert 1 row into 'responses' table (called after each video)."""
     _local_backup()
-    ws = _worksheet("responses")
-    if ws is None:
+    sb = _get_supabase()
+    if sb is None:
         return
     try:
-        ws.append_row([
-            st.session_state.participant_id,
-            phase,
-            response.get("video_index"),
-            response.get("video_file"),
-            response.get("correct_label"),
-            response.get("answer_real_or_fake"),
-            response.get("answer_manip_type"),
-            response.get("participant_final_answer"),
-            response.get("binary_correct"),
-            response.get("type_correct"),
-            response.get("confidence"),
-            response.get("timestamp"),
-        ], value_input_option="USER_ENTERED")
+        sb.table("responses").insert({
+            "participant_id": st.session_state.participant_id,
+            "phase": phase,
+            "video_index": response.get("video_index"),
+            "video_file": response.get("video_file"),
+            "correct_label": response.get("correct_label"),
+            "answer_real_or_fake": response.get("answer_real_or_fake"),
+            "answer_manip_type": response.get("answer_manip_type"),
+            "participant_final_answer": response.get("participant_final_answer"),
+            "binary_correct": response.get("binary_correct"),
+            "type_correct": response.get("type_correct"),
+            "confidence": response.get("confidence"),
+            "timestamp": response.get("timestamp"),
+        }).execute()
     except Exception as e:
         st.error(f"Could not save response to cloud: {e}")
 
@@ -537,7 +520,6 @@ def save_response_row(phase: str, response: dict):
 # Backwards-compatible alias — keeps old call sites working
 def save_data():
     _local_backup()
-
 
 # ============================================================
 # STAGE RENDERERS
