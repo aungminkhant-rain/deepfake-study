@@ -1,0 +1,30 @@
+# --- Secrets: NEVER commit these ---
+.streamlit/secrets.toml
+*.json
+!package.json
+
+# --- Participant data (privacy!) ---
+data/
+
+# --- FaceForensics++ raw download (dataset ToU says no redistribution) ---
+ff_data/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.env
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Jupyter ---
+.ipynb_checkpoints/
