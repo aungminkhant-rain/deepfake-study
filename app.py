@@ -75,7 +75,9 @@ LANG = {
 
         # --- Demographics ---
         "demo_title": "Background Questions",
-        "demo_caption": "All questions are optional. Skip any you'd prefer not to answer.",
+        "demo_caption": "Please answer all questions. If you'd rather not disclose an answer, choose \"Prefer not to say\".",
+        "select_placeholder": "Choose an option",
+        "please_answer_all": "Please answer all questions to continue.",
         "demo_age": "Age group",
         "demo_gender": "Gender",
         "demo_year": "Year of study at GUSTO",
@@ -243,7 +245,9 @@ out $25 million after a video call where every "colleague" was a deepfake.
 
         # --- Demographics ---
         "demo_title": "နောက်ခံမေးခွန်းများ",
-        "demo_caption": "မေးခွန်းအားလုံးသည် စိတ်ကြိုက်သာဖြစ်သည်။ မဖြေဆိုလိုပါက ကျော်သွားနိုင်ပါသည်။",
+        "demo_caption": "မေးခွန်းအားလုံးကို ဖြေဆိုပေးပါ။ မဖြေဆိုလိုပါက \"မဖြေဆိုလိုပါ\" ကို ရွေးချယ်ပေးပါ။",
+        "select_placeholder": "ရွေးချယ်ပါ",
+        "please_answer_all": "ဆက်လက်ဆောင်ရွက်ရန် မေးခွန်းအားလုံးကို ဖြေဆိုပါ။",
         "demo_age": "အသက်အုပ်စု",
         "demo_gender": "ကျား/မ သဘာဝ",
         "demo_year": "GUSTO တွင် လက်ရှိတက်ရောက်နေသည့် ပညာသင်နှစ်",
@@ -569,7 +573,11 @@ def render_demographics():
         "18-21": "opt_18_21",
         "22+": "opt_22_plus",
     }
-    age = st.selectbox(t("demo_age"), age_opts, format_func=lambda x: t(age_labels[x]))
+    age = st.selectbox(
+        t("demo_age"), age_opts,
+        format_func=lambda x: t(age_labels[x]),
+        index=None, placeholder=t("select_placeholder"),
+    )
 
     # Gender
     gender_opts = ["Prefer not to say", "Male", "Female"]
@@ -578,7 +586,11 @@ def render_demographics():
         "Male": "opt_male",
         "Female": "opt_female",
     }
-    gender = st.selectbox(t("demo_gender"), gender_opts, format_func=lambda x: t(gender_labels[x]))
+    gender = st.selectbox(
+        t("demo_gender"), gender_opts,
+        format_func=lambda x: t(gender_labels[x]),
+        index=None, placeholder=t("select_placeholder"),
+    )
 
     # Year
     year_opts = ["Prefer not to say", "Year 1", "Year 2", "Final Year"]
@@ -588,16 +600,22 @@ def render_demographics():
         "Year 2": "opt_year_2",
         "Final Year": "opt_final_year",
     }
-    year = st.selectbox(t("demo_year"), year_opts, format_func=lambda x: t(year_labels[x]))
+    year = st.selectbox(
+        t("demo_year"), year_opts,
+        format_func=lambda x: t(year_labels[x]),
+        index=None, placeholder=t("select_placeholder"),
+    )
 
     # Prior awareness
     prior_opts = [
+        "Prefer not to say",
         "Never heard of it",
         "Heard of it but don't know details",
         "Somewhat familiar",
         "Very familiar",
     ]
     prior_labels = {
+        "Prefer not to say": "opt_prefer_not_to_say",
         "Never heard of it": "opt_never_heard",
         "Heard of it but don't know details": "opt_heard_no_details",
         "Somewhat familiar": "opt_somewhat_familiar",
@@ -620,12 +638,15 @@ def render_demographics():
         "5+": "opt_5_plus",
     }
     social_media = st.selectbox(
-        t("demo_social"), sm_opts, format_func=lambda x: t(sm_labels[x])
+        t("demo_social"), sm_opts,
+        format_func=lambda x: t(sm_labels[x]),
+        index=None, placeholder=t("select_placeholder"),
     )
 
     # Encountered a deepfake
-    enc_opts = ["No", "Maybe / Not sure", "Yes"]
+    enc_opts = ["Prefer not to say", "No", "Maybe / Not sure", "Yes"]
     enc_labels = {
+        "Prefer not to say": "opt_prefer_not_to_say",
         "No": "opt_no",
         "Maybe / Not sure": "opt_maybe",
         "Yes": "opt_yes",
@@ -637,7 +658,14 @@ def render_demographics():
         index=None,
     )
 
-    if st.button(t("continue_button"), type="primary"):
+    # Continue is disabled until every question has a value
+    all_answered = all(v is not None for v in
+                       [age, gender, year, prior_awareness, social_media, encountered])
+
+    if not all_answered:
+        st.caption(t("please_answer_all"))
+
+    if st.button(t("continue_button"), type="primary", disabled=not all_answered):
         st.session_state.demographics = {
             "age_group": age,
             "gender": gender,
