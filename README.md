@@ -7,18 +7,18 @@ A bilingual (English / Burmese) web-based data collection tool for the primary
 research phase of an investigation into cybersecurity awareness of deepfake
 fraud among GUSTO computing students.
 
-Built with Streamlit, backed by Google Sheets.
+Built with Streamlit, backed by Supabase.
 
 ## Study flow
 
 1. **Language** — participant chooses English or Burmese
 2. **Welcome** — intro
 3. **Consent** — informed consent checkbox
-4. **Demographics** — 6 background questions
+4. **Demographics** — 6 background questions (all required; "Prefer not to say" available)
 5. **Pre-test** — 5 videos, real/fake + manipulation type + confidence
 6. **Training** — educational module on manipulation techniques and social engineering
 7. **Post-test** — 5 different videos, same format
-8. **Done** — participant sees their scores; data lands in Google Sheets
+8. **Done** — participant sees their scores; data lands in Supabase
 
 ## Repo structure
 
@@ -41,7 +41,7 @@ Built with Streamlit, backed by Google Sheets.
 ```bash
 pip install -r requirements.txt
 cp .streamlit/secrets.toml.example .streamlit/secrets.toml
-# edit .streamlit/secrets.toml with real credentials
+# edit .streamlit/secrets.toml with real Supabase credentials
 streamlit run app.py
 ```
 
@@ -51,15 +51,13 @@ still runs but only writes to local `data/*.json` (useful for testing).
 ## Deploying to Streamlit Cloud
 
 See **[SETUP.md](SETUP.md)** for the full step-by-step guide covering:
-- Google Cloud project + service account
-- Google Sheet setup
-- GitHub repo setup
+- Supabase project + table creation
 - Streamlit Cloud deployment
 - Adding secrets
 
 ## Data storage
 
-Two Google Sheets tabs:
+Two Supabase (PostgreSQL) tables:
 
 **`participants`** (one row per participant, written after demographics):
 
@@ -77,4 +75,4 @@ Two Google Sheets tabs:
 
 Research approved under Unit 16 CRP ethics form. Data is anonymised (8-character
 UUID participant ID, no PII collected). Only the researcher has access to the
-Google Sheet.
+Supabase database.
