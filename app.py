@@ -525,6 +525,22 @@ def save_response_row(phase: str, response: dict):
 def save_data():
     _local_backup()
 
+
+def mark_completed():
+    """Update participant row: set completed=true and completed_at=now.
+    Called once at the start of the 'done' stage."""
+    _local_backup()
+    sb = _get_supabase()
+    if sb is None:
+        return
+    try:
+        sb.table("participants").update({
+            "completed": True,
+            "completed_at": datetime.now().isoformat(),
+        }).eq("participant_id", st.session_state.participant_id).execute()
+    except Exception as e:
+        st.error(f"Could not mark completion: {e}")
+
 # ============================================================
 # STAGE RENDERERS
 # ============================================================
@@ -788,6 +804,11 @@ def render_training():
 
 
 def render_done():
+    # Mark as completed exactly once (not on every rerun)
+    if not st.session_state.get("completion_marked", False):
+        mark_completed()
+        st.session_state.completion_marked = True
+
     st.title(t("done_title"))
     st.balloons()
     st.markdown(
